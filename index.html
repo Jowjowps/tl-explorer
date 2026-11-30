@@ -2407,11 +2407,11 @@ function setCursor(dl, keepBase = false) {
   placeSmithCursor();
   const d = cursorDl * r.lam, Dl = D / r.lam;
   const z = zAlong(1, inp.open ? null : scl(inp.ZL, 1 / inp.Z0), r.beta * d);
-  // slider: toward the generator, left = load and sliding right turns clockwise;
-  // toward the load, left = generator end and sliding right turns counterclockwise
-  const frac = Math.max(0, Math.min(cursorDl / Dl, 1)), tl = towardLoad();
-  $('dcur').value = Math.round((tl ? 1 - frac : frac) * 1000); rangeFill($('dcur'));
-  $('dcur').setAttribute('aria-label', tl ? 'Move toward the load, from the generator end of the plotted line' : 'Distance from the load, along the plotted line');
+  // slider: left end = the load (d = 0) in both modes; sliding right moves away from the load by the same range,
+  // clockwise toward the generator (d > 0), counterclockwise toward the load (d < 0, beyond the load)
+  const tl = towardLoad(), frac = Math.max(0, Math.min((tl ? -cursorDl : cursorDl) / Dl, 1));
+  $('dcur').value = Math.round(frac * 1000); rangeFill($('dcur'));
+  $('dcur').setAttribute('aria-label', tl ? 'Distance moved from the load toward the load (counterclockwise)' : 'Distance from the load, along the plotted line');
   const tL = wtgReading(r.G), at = modp(tL + cursorDl, 0.5) % 0.5;
   const where = cursorDl >= -1e-12
     ? `<i>d</i> = ${L3(Math.max(cursorDl, 0))} = ${cm(Math.max(d, 0))} from the load${cursorDl >= 0.5 ? ` (${fmt(Math.floor(cursorDl / 0.5))} full turn${cursorDl >= 1 ? 's' : ''} + ${L3(modp(cursorDl, 0.5))})` : ''}`
@@ -2880,16 +2880,20 @@ document.querySelectorAll('input[name=sv]').forEach(el => el.addEventListener('c
 $('dcur').addEventListener('input', () => {
   if (!model) return;
   const p = Number($('dcur').value) / 1000;
-  setCursor((towardLoad() ? 1 - p : p) * model.D / model.r.lam);
+  setCursor((towardLoad() ? -p : p) * model.D / model.r.lam);
   if (guide.on) renderSmith();
 });
 // typed distance d, in λ or cm
 // typed move: start point, direction, distance (in λ or cm)
 $('dIn').addEventListener('input', applyMove);
 $('dUnit').addEventListener('change', applyMove);
-document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', applyMove));
-// the slider and the ring tag follow the direction too (even if the typed distance is not valid)
-document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', () => { if (model) setCursor(cursorDl, true); }));
+// clicking a direction button starts over at the load: d = 0, slider at the far left
+document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', () => {
+  if (!model) return;
+  $('dFrom').value = 'load'; $('dIn').value = '0'; $('dErr').textContent = '';
+  setCursor(0);
+  if (guide.on) renderSmith();
+}));
 // switching to "the current point" locks in where the cursor is now and starts a fresh move (distance 0)
 function startHere() {
   moveBase = cursorDl; lastMove = null; $('dFrom').value = 'cur'; $('dIn').value = '0'; $('dErr').textContent = '';
