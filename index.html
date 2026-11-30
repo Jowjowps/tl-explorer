@@ -801,7 +801,7 @@ svg.schem{width:100%;max-width:620px;height:auto;display:block;margin:4px 0 10px
         <button id="dHere" class="dhere">Start the next move from here</button>
         <input type="range" id="dcur" min="0" max="1000" value="0" aria-label="Distance from the load, along the plotted line">
         <output id="dcurOut"></output>
-        <div class="hint">You can also drag the blue cursor on the chart or on the rings. Moving toward the generator turns clockwise; one full turn is 0.5λ. The same point moves on the standing-wave plot in the first tab.</div>
+        <div class="hint">You can also drag the blue cursor on the chart or on the rings. The slider follows the direction buttons: toward the generator it turns clockwise, toward the load counterclockwise; one full turn is 0.5λ. The same point moves on the standing-wave plot in the first tab.</div>
       </div>
       <div class="panel guide" id="guide">
         <div class="guide-head">
@@ -2067,8 +2067,8 @@ const gRay = (g, cls = 'gray') => {   // from the centre through g out to the WT
   const [x2, y2] = PL(RCc, carg(g));
   return `<line class="${cls}" x1="${SC}" y1="${SC}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
 };
-const gTag = (g, txt, cls = '') => {    // a reading on the WTG ring, as a small pill
-  const [x, y] = PL((RB + RCc) / 2, carg(g)), w = 7.2 * txt.length + 10;
+const gTag = (g, txt, cls = '', rad = (RB + RCc) / 2) => {    // a reading on a ring (default: the WTG ring), as a small pill
+  const [x, y] = PL(rad, carg(g)), w = 7.2 * txt.length + 10;
   return `<g class="gtag ${cls}"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - 9).toFixed(1)}" width="${w.toFixed(1)}" height="18" rx="9"/>` +
     `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle">${txt}</text></g>`;
 };
@@ -2382,8 +2382,12 @@ function placeSmithCursor() {
   const show = r.Gm > 1e-9 && Math.abs(cursorDl) > 0.004;
   const [rx, ry] = PL(RCc, carg(g));
   $('scurRay').setAttribute('x2', show ? rx.toFixed(1) : SC); $('scurRay').setAttribute('y2', show ? ry.toFixed(1) : SC);
-  $('scurTag').innerHTML = show ? gTag(g, fmt(wtgReading(g), 3) + 'λ', 'blue') : '';
+  // the tag reads the ring of the chosen direction: WTG ring when going toward the generator, WTL ring toward the load
+  $('scurTag').innerHTML = !show ? '' : towardLoad()
+    ? gTag(g, fmt(modp(0.5 - wtgReading(g), 0.5), 3) + 'λ', 'blue', (RA + RB) / 2)
+    : gTag(g, fmt(wtgReading(g), 3) + 'λ', 'blue');
 }
+function towardLoad() { const el = document.querySelector('input[name=dDir]:checked'); return !!el && el.value === 'load'; }
 
 /* The cursor: its position d ÷ λ, measured from the load toward the generator. Negative = beyond the load
    (no line there, but the chart point is still meaningful when working backward to find the load).
@@ -2403,7 +2407,11 @@ function setCursor(dl, keepBase = false) {
   placeSmithCursor();
   const d = cursorDl * r.lam, Dl = D / r.lam;
   const z = zAlong(1, inp.open ? null : scl(inp.ZL, 1 / inp.Z0), r.beta * d);
-  $('dcur').value = Math.round(Math.max(0, Math.min(cursorDl / Dl, 1)) * 1000); rangeFill($('dcur'));
+  // slider: toward the generator, left = load and sliding right turns clockwise;
+  // toward the load, left = generator end and sliding right turns counterclockwise
+  const frac = Math.max(0, Math.min(cursorDl / Dl, 1)), tl = towardLoad();
+  $('dcur').value = Math.round((tl ? 1 - frac : frac) * 1000); rangeFill($('dcur'));
+  $('dcur').setAttribute('aria-label', tl ? 'Move toward the load, from the generator end of the plotted line' : 'Distance from the load, along the plotted line');
   const tL = wtgReading(r.G), at = modp(tL + cursorDl, 0.5) % 0.5;
   const where = cursorDl >= -1e-12
     ? `<i>d</i> = ${L3(Math.max(cursorDl, 0))} = ${cm(Math.max(d, 0))} from the load${cursorDl >= 0.5 ? ` (${fmt(Math.floor(cursorDl / 0.5))} full turn${cursorDl >= 1 ? 's' : ''} + ${L3(modp(cursorDl, 0.5))})` : ''}`
@@ -2414,7 +2422,8 @@ function setCursor(dl, keepBase = false) {
       const t0 = modp(tL + lastMove.start, 0.5) % 0.5;
       arith = `<br>WTG ring: ${RGn(t0)} ${lastMove.sgn > 0 ? '+' : '−'} ${fmt(lastMove.dist, 4)} → ${RG(at)}` +
         `<br>Toward-load ring reads ${RG(0.5 - at)}`;
-    } else arith = `<br>WTG ring: ${RGn(tL)} ${cursorDl < 0 ? '−' : '+'} ${fmt(Math.abs(cursorDl), 4)} → ${RG(at)}`;
+    } else arith = `<br>WTG ring: ${RGn(tL)} ${cursorDl < 0 ? '−' : '+'} ${fmt(Math.abs(cursorDl), 4)} → ${RG(at)}` +
+      (towardLoad() ? `<br>Toward-load ring reads ${RG(0.5 - at)}` : '');
   }
   $('dcurOut').innerHTML = `${where}<br>` +
     `<span class="dsub">z = ${fc(z, 3)}${z ? `, Z = ${fc(scl(z, inp.Z0), 4)} Ω` : ''}${arith}</span>`;
@@ -2868,12 +2877,19 @@ markPresets();
 
 // Stages 3 to 9
 document.querySelectorAll('input[name=sv]').forEach(el => el.addEventListener('change', renderSmith));
-$('dcur').addEventListener('input', () => { if (model) { setCursor(Number($('dcur').value) / 1000 * model.D / model.r.lam); if (guide.on) renderSmith(); } });
+$('dcur').addEventListener('input', () => {
+  if (!model) return;
+  const p = Number($('dcur').value) / 1000;
+  setCursor((towardLoad() ? 1 - p : p) * model.D / model.r.lam);
+  if (guide.on) renderSmith();
+});
 // typed distance d, in λ or cm
 // typed move: start point, direction, distance (in λ or cm)
 $('dIn').addEventListener('input', applyMove);
 $('dUnit').addEventListener('change', applyMove);
 document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', applyMove));
+// the slider and the ring tag follow the direction too (even if the typed distance is not valid)
+document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', () => { if (model) setCursor(cursorDl, true); }));
 // switching to "the current point" locks in where the cursor is now and starts a fresh move (distance 0)
 function startHere() {
   moveBase = cursorDl; lastMove = null; $('dFrom').value = 'cur'; $('dIn').value = '0'; $('dErr').textContent = '';
