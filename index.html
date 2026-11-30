@@ -319,6 +319,13 @@ h3{font-size:19px;font-weight:600;margin:0 0 4px}
 .dbox output{display:block;font-size:15px;font-weight:500;margin:4px 0 6px}
 .dbox .dsub{font-weight:400;color:var(--pencil)}
 #dErr{color:var(--ref);min-height:0}
+.mvrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.mvrow .lbl{margin:0}
+.mvrow select{font-size:15px}
+.seg.mvdir{margin-bottom:8px;flex-wrap:wrap}
+.seg.mvdir span{font-family:var(--sans);font-style:normal;font-size:14px;padding:4px 10px}
+#dStart{color:var(--pencil)}
+.dhere{font-size:13.5px;padding:3px 10px;margin:4px 0 2px}
 .guide-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:8px}
 .guide-head h3{margin:0}
 .guide-head select{max-width:100%;font-size:15px}
@@ -769,12 +776,22 @@ svg.schem{width:100%;max-width:620px;height:auto;display:block;margin:4px 0 10px
     <div class="smith-side">
       <div class="panel dbox">
         <h3>Go to a point on the line</h3>
-        <label class="lbl" for="dIn">Distance from the load, <span class="m">d</span></label>
+        <div class="mvrow">
+          <label class="lbl" for="dFrom">Start from</label>
+          <select id="dFrom"><option value="load" selected>the load</option><option value="cur">the current point</option></select>
+        </div>
+        <div class="seg mvdir" role="radiogroup" aria-label="Direction to move">
+          <label><input type="radio" name="dDir" value="gen" checked><span>Toward the generator ↻</span></label>
+          <label><input type="radio" name="dDir" value="load"><span>Toward the load ↺</span></label>
+        </div>
+        <label class="lbl" for="dIn">Distance</label>
         <div class="pair">
           <input id="dIn" type="text" inputmode="decimal" value="0" aria-describedby="dcurOut">
-          <select id="dUnit" aria-label="Unit of d"><option value="lam" selected>λ</option><option value="cm">cm</option></select>
+          <select id="dUnit" aria-label="Unit of the distance"><option value="lam" selected>λ</option><option value="cm">cm</option></select>
         </div>
         <div class="hint" id="dErr"></div>
+        <div class="hint" id="dStart"></div>
+        <button id="dHere" class="dhere">Start the next move from here</button>
         <input type="range" id="dcur" min="0" max="1000" value="0" aria-label="Distance from the load, along the plotted line">
         <output id="dcurOut"></output>
         <div class="hint">You can also drag the blue cursor on the chart or on the rings. Moving toward the generator turns clockwise; one full turn is 0.5λ. The same point moves on the standing-wave plot in the first tab.</div>
@@ -1785,7 +1802,7 @@ function renderLater(inp, r, sw) {
   if (sel.kind === 'qwt' && !q.sols.length && st.sols.length) sel = { kind: 'stub', i: 0 };
   if (sel.kind === 'stub' && !st.sols.length && q.sols.length) sel = { kind: 'qwt', i: 0 };
   renderMatch(); renderSmith(); renderMatchWork(); renderSweep(); renderMistakes(); animSetup();
-  setCursor(cursorDl);
+  setCursor(cursorDl, true);
 }
 
 /* ---------- Stage 3 and 4 tables ---------- */
@@ -1989,7 +2006,8 @@ function smithFrame(yv) {
     }
   }
   s += `<text class="cap"><textPath href="#capG" startOffset="50%" text-anchor="middle">Wavelengths toward generator →</textPath></text>`;
-  s += `<text class="cap"><textPath href="#capL" startOffset="50%" text-anchor="middle">← Wavelengths toward load</textPath></text>`;
+  // this caption runs counterclockwise along its path, so the arrow at its end points counterclockwise (toward the load)
+  s += `<text class="cap"><textPath href="#capL" startOffset="50%" text-anchor="middle">Wavelengths toward load →</textPath></text>`;
   s += `<text class="cap s"><textPath href="#capA" startOffset="50%" text-anchor="middle">inner ring: angle of Γ, degrees</textPath></text>`;
   // the grid: r circles and x arcs, as on the printed chart
   const RV = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 1.8, 2, 3, 4, 5, 10, 20];
@@ -2326,38 +2344,78 @@ function placeSmithCursor() {
   $('scur').setAttribute('transform', `translate(${x} ${y})`);
   const lab = $('scurLab');
   if (lab) {
-    lab.textContent = cursorDl > 0.004 ? `d = ${fmt(cursorDl, 3)}λ` : '';
+    lab.textContent = cursorDl > 0.004 ? `d = ${fmt(cursorDl, 3)}λ` : cursorDl < -0.004 ? `${fmt(-cursorDl, 3)}λ beyond load` : '';
     lab.setAttribute('x', g.re > 0.3 ? -14 : 14); lab.setAttribute('text-anchor', g.re > 0.3 ? 'end' : 'start');
     lab.setAttribute('y', g.im > 0 ? 26 : -16);
   }
   // ray from the centre and the cursor's reading on the WTG ring (only once it has left the load)
-  const show = r.Gm > 1e-9 && cursorDl > 0.004;
+  const show = r.Gm > 1e-9 && Math.abs(cursorDl) > 0.004;
   const [rx, ry] = PL(RCc, carg(g));
   $('scurRay').setAttribute('x2', show ? rx.toFixed(1) : SC); $('scurRay').setAttribute('y2', show ? ry.toFixed(1) : SC);
   $('scurTag').innerHTML = show ? gTag(g, fmt(wtgReading(g), 3) + 'λ', 'blue') : '';
 }
 
-/* The cursor: d ÷ λ. Typed values may go past the plotted line (e.g. 3.3λ); the slider then sits at its end. */
-function setCursor(dl) {
+/* The cursor: its position d ÷ λ, measured from the load toward the generator. Negative = beyond the load
+   (no line there, but the chart point is still meaningful when working backward to find the load).
+   A typed move starts from the load or from `moveBase`, the point where the cursor was before the move,
+   so editing the distance changes the same move instead of stacking moves.
+   keepBase: true when the cursor is set by the typed move or by a recompute; false when the user moves it
+   another way (drag, slider, hover), which makes that point the new "current point".                     */
+let moveBase = 0, lastMove = null;
+function setCursor(dl, keepBase = false) {
   if (!model) return;
   const { r, D, inp } = model;
-  cursorDl = Math.max(0, dl);
+  cursorDl = dl;
+  if (!keepBase) { moveBase = cursorDl; lastMove = null; }
   placeSmithCursor();
   const d = cursorDl * r.lam, Dl = D / r.lam;
   const z = zAlong(1, inp.open ? null : scl(inp.ZL, 1 / inp.Z0), r.beta * d);
-  $('dcur').value = Math.round(Math.min(cursorDl / Dl, 1) * 1000); rangeFill($('dcur'));
-  if (document.activeElement !== $('dIn')) $('dIn').value = String(+($('dUnit').value === 'cm' ? d * 100 : cursorDl).toPrecision(5));
-  const tL = wtgReading(r.G), turns = cursorDl >= 0.5 ? ` (${fmt(Math.floor(cursorDl / 0.5))} full turn${cursorDl >= 1 ? 's' : ''} + ${L3(modp(cursorDl, 0.5))})` : '';
-  $('dcurOut').innerHTML = `<i>d</i> = ${L3(cursorDl)} = ${cm(d)}${turns}<br>` +
-    `<span class="dsub">z = ${fc(z, 3)}${z ? `, Z = ${fc(scl(z, inp.Z0), 4)} Ω` : ''}${r.Gm > 1e-9 ? `<br>WTG: ${fmt(tL, 3)} + ${fmt(cursorDl, 4)} → ${L3(modp(tL + cursorDl, 0.5))}` : ''}</span>`;
+  $('dcur').value = Math.round(Math.max(0, Math.min(cursorDl / Dl, 1)) * 1000); rangeFill($('dcur'));
+  const tL = wtgReading(r.G), at = modp(tL + cursorDl, 0.5) % 0.5;
+  const where = cursorDl >= -1e-12
+    ? `<i>d</i> = ${L3(Math.max(cursorDl, 0))} = ${cm(Math.max(d, 0))} from the load${cursorDl >= 0.5 ? ` (${fmt(Math.floor(cursorDl / 0.5))} full turn${cursorDl >= 1 ? 's' : ''} + ${L3(modp(cursorDl, 0.5))})` : ''}`
+    : `${L3(-cursorDl)} (${cm(-d)}) beyond the load <span class="dsub">(no line there; shown on the chart only)</span>`;
+  let arith = '';
+  if (r.Gm > 1e-9) {
+    if (lastMove) {
+      const t0 = modp(tL + lastMove.start, 0.5) % 0.5;
+      arith = `<br>WTG ring: ${fmt(t0, 3)} ${lastMove.sgn > 0 ? '+' : '−'} ${fmt(lastMove.dist, 4)} → ${L3(at)}` +
+        `<br>Toward-load ring reads ${L3(modp(0.5 - at, 0.5) % 0.5)}`;
+    } else arith = `<br>WTG ring: ${fmt(tL, 3)} ${cursorDl < 0 ? '−' : '+'} ${fmt(Math.abs(cursorDl), 4)} → ${L3(at)}`;
+  }
+  $('dcurOut').innerHTML = `${where}<br>` +
+    `<span class="dsub">z = ${fc(z, 3)}${z ? `, Z = ${fc(scl(z, inp.Z0), 4)} Ω` : ''}${arith}</span>`;
+  showMoveStart();
   const gv = $('vcur');
   if (gv && plotState) {
-    if (d > plotState.D + 1e-12) { gv.setAttribute('visibility', 'hidden'); return; }
+    if (d > plotState.D + 1e-12 || d < -1e-12) { gv.setAttribute('visibility', 'hidden'); return; }
     const x = plotState.X(d), y = plotState.Y(Vnorm(r.G, r.beta, d));
     gv.querySelector('line').setAttribute('x1', x); gv.querySelector('line').setAttribute('x2', x);
     gv.querySelector('circle').setAttribute('cx', x); gv.querySelector('circle').setAttribute('cy', y);
     gv.setAttribute('visibility', 'visible');
   }
+}
+
+/* The typed move: start (load or current point) + direction × distance. */
+function showMoveStart() {
+  if (!model) return;
+  const tL = wtgReading(model.r.G), fromCur = $('dFrom').value === 'cur';
+  const b = fromCur ? moveBase : 0;
+  $('dStart').innerHTML = model.r.Gm > 1e-9
+    ? `Start: ${fromCur ? `the current point, ${b < 0 ? L3(-b) + ' beyond the load' : L3(b) + ' from the load'}` : 'the load'} (WTG ring ${L3(modp(tL + b, 0.5) % 0.5)})`
+    : `Start: ${fromCur ? 'the current point' : 'the load'}`;
+}
+function applyMove() {
+  if (!model) return;
+  const v = parseNum($('dIn').value);
+  if (!(v >= 0) || !isFinite(v)) { $('dErr').textContent = 'Type a distance of 0 or more; choose the direction with the buttons above.'; return; }
+  $('dErr').textContent = '';
+  const dist = $('dUnit').value === 'cm' ? v / 100 / model.r.lam : v;
+  const sgn = document.querySelector('input[name=dDir]:checked').value === 'gen' ? 1 : -1;
+  const start = $('dFrom').value === 'cur' ? moveBase : 0;
+  lastMove = { start, sgn, dist };
+  setCursor(start + sgn * dist, true);
+  if (guide.on) renderSmith();
 }
 
 /* ---------- Show your work: matching ---------- */
@@ -2688,7 +2746,7 @@ function showInfinity() {
 $('RL').addEventListener('input', showInfinity);
 $('RL').addEventListener('change', showInfinity);
 // every circuit input recomputes everything; the Smith chart's own controls (d box, its unit, the guide list) do not
-document.querySelectorAll('input[type=text],select').forEach(el => { if (!['dIn', 'dUnit', 'gProc'].includes(el.id)) el.addEventListener('input', update); });
+document.querySelectorAll('input[type=text],select').forEach(el => { if (!['dIn', 'dUnit', 'dFrom', 'gProc'].includes(el.id)) el.addEventListener('input', update); });
 $('showI').addEventListener('change', update);
 ['RL', 'XL', 'Z0', 'rR', 'rL', 'rC'].forEach(id => $(id).addEventListener('change', firePulse));
 // Load given directly, or built from R, L, C in series or in parallel
@@ -2779,15 +2837,17 @@ markPresets();
 document.querySelectorAll('input[name=sv]').forEach(el => el.addEventListener('change', renderSmith));
 $('dcur').addEventListener('input', () => { if (model) { setCursor(Number($('dcur').value) / 1000 * model.D / model.r.lam); if (guide.on) renderSmith(); } });
 // typed distance d, in λ or cm
-$('dIn').addEventListener('input', () => {
-  if (!model) return;
-  const v = parseNum($('dIn').value);
-  if (!(v >= 0) || !isFinite(v)) { $('dErr').textContent = 'd must be a number of 0 or more.'; return; }
-  $('dErr').textContent = '';
-  setCursor($('dUnit').value === 'cm' ? v / 100 / model.r.lam : v);
-  if (guide.on) renderSmith();
-});
-$('dUnit').addEventListener('change', () => { if (model) setCursor(cursorDl); });
+// typed move: start point, direction, distance (in λ or cm)
+$('dIn').addEventListener('input', applyMove);
+$('dUnit').addEventListener('change', applyMove);
+document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener('change', applyMove));
+// switching to "the current point" locks in where the cursor is now and starts a fresh move (distance 0)
+function startHere() {
+  moveBase = cursorDl; lastMove = null; $('dFrom').value = 'cur'; $('dIn').value = '0'; $('dErr').textContent = '';
+  setCursor(cursorDl, true);
+}
+$('dFrom').addEventListener('change', () => { if ($('dFrom').value === 'cur') startHere(); else applyMove(); });
+$('dHere').addEventListener('click', startHere);
 // step-by-step guide
 $('gBody').innerHTML = guideIntro();
 $('gStart').addEventListener('click', startGuide);
