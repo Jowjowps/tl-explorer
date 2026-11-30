@@ -398,7 +398,14 @@ svg.smith{width:100%;height:auto;display:block;font-family:var(--sans);touch-act
 .smith .cur{fill:none;stroke:var(--inc);stroke-width:2.5}
 .smith .curdot{fill:var(--inc)}
 .smith-key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--graphite);margin:6px 0 4px}
-.smith-key{display:grid !important;grid-template-columns:1fr;gap:5px}
+.smith-key{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:6px 22px}
+.keystrip{margin-top:18px}
+.keystrip h3{font-size:17px;margin-bottom:8px}
+.smith .startm{fill:none;stroke:#B4572B;stroke-width:2.2;stroke-dasharray:3 2}
+.smith .startl{font-size:12px;font-weight:600;fill:#B4572B;paint-order:stroke;stroke:#fff;stroke-width:4px}
+@keyframes flashbg{0%{background:#FFE7A8}100%{background:transparent}}
+.flash{animation:flashbg 1.4s ease-out}
+.gpurpose{font-size:14px;color:var(--pencil);margin:0 0 8px;padding:6px 10px;background:#F1F5F9;border-radius:4px}
 .smith-key .ki{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.35}
 .smith-key .ki > svg{flex:0 0 26px;margin-top:1px}
 .smith-key .ki b{font-weight:600}
@@ -813,9 +820,9 @@ svg.schem{width:100%;max-width:620px;height:auto;display:block;margin:4px 0 10px
           <button id="gExit">Show everything</button>
         </div>
       </div>
-      <div class="panel" id="keyPanel"><h3>What is on the chart</h3><div class="smith-key" id="smithKey"></div></div>
     </div>
   </div>
+  <div class="panel keystrip" id="keyPanel"><h3>What is on the chart</h3><div class="smith-key" id="smithKey"></div></div>
   <details class="pad" id="matchWork">
     <summary>Show your work: matching <span class="hint">Hand steps for both designs, with your numbers</span></summary>
     <div id="mwork"></div>
@@ -2254,7 +2261,7 @@ function guideOverlay() {
   let s = '';
   steps.forEach((stp, j) => { if (j <= guide.k) s += `<g class="${j === guide.k ? 'gnow' : 'gold'}">${stp.draw()}</g>`; });
   const cur = steps[guide.k];
-  $('gBody').innerHTML = `<div class="gcount">Step ${guide.k + 1} of ${steps.length}</div><h4>${cur.t}</h4><div class="gtext">${cur.h}</div>`;
+  $('gBody').innerHTML = `<p class="gpurpose">${purposeOf(guide.proc).short}</p><div class="gcount">Step ${guide.k + 1} of ${steps.length}</div><h4>${cur.t}</h4><div class="gtext">${cur.h}</div>`;
   $('gPrev').disabled = guide.k === 0;
   $('gNext').disabled = guide.k === steps.length - 1;
   $('gNext').textContent = guide.k === steps.length - 1 ? 'Last step' : 'Next step →';
@@ -2277,7 +2284,21 @@ function exitGuide() {
   $('gBody').innerHTML = guideIntro();
   renderSmith();
 }
-const guideIntro = () => `<p class="gtext">Follow the standard Smith chart method one step at a time, with your numbers. Pick a procedure and press Start.</p>`;
+/* What each procedure is for, shown before Start and as a reminder above every step. */
+const GUIDE_PURPOSE = {
+  line: { short: 'Reading the line: Γ, SWR, Z<sub>in</sub>, where V max / V min are, and y.',
+    long: `<b>What it's for:</b> solving a "given the load, read the line" problem on the Smith chart, the way you would by hand. With your Z<sub>0</sub> and Z<sub>L</sub> it finds:
+      <br>• the reflection coefficient Γ (size and angle)
+      <br>• the SWR
+      <br>• the impedance at a distance <i>d</i> from the load. By default <i>d</i> is your line length <i>l</i>, so this is the <b>input impedance Z<sub>in</sub></b> the generator sees; type another <i>d</i> in the box above to read any other point
+      <br>• how far from the load the first voltage maximum and minimum are
+      <br>• the admittance <i>y</i>.
+      <br>Use it to check homework like "find Γ, SWR, Z<sub>in</sub> and the positions of V<sub>max</sub> and V<sub>min</sub>".` },
+  stub: { short: 'Single-stub matching: where to put the stub (d) and how long to make it (l).',
+    long: `<b>What it's for:</b> designing a single shunt short-circuited stub that makes the generator see Z<sub>0</sub> (no reflection). It finds <b>where</b> to connect the stub (distance <i>d</i> from the load) and <b>how long</b> to make it (<i>l</i>), on the admittance chart, step by step. There are two solutions; pick 1 or 2 in the list.` },
+};
+const purposeOf = proc => GUIDE_PURPOSE[proc === 'line' ? 'line' : 'stub'];
+const guideIntro = () => `<div class="gtext"><p>${purposeOf($('gProc').value).long}</p><p>Press Start, then use Next and Previous to go through it one step at a time, with your numbers.</p></div>`;
 
 function renderSmith() {
   if (!model) return;
@@ -2285,6 +2306,8 @@ function renderSmith() {
   let s = smithFrame(yv);
   s += guide.on ? guideOverlay() : normalOverlay(yv);
   // linked cursor (drag it on the chart or on the rings), its ray and its WTG reading
+  // where the next typed move starts (only when "Start from: the current point")
+  s += `<g id="sstart" visibility="hidden"><circle class="startm" r="13"/><text class="startl" x="15" y="-12">start</text></g>`;
   s += `<g id="scurG"${guide.on ? ' visibility="hidden"' : ''}><line id="scurRay" class="gray blue faint" x1="${SC}" y1="${SC}" x2="${SC}" y2="${SC}"/><g id="scurTag"></g>` +
        `<g id="scur"><circle class="cur" r="9"/><circle class="curdot" r="3"/><text class="lt s" id="scurLab" x="-14" y="24" text-anchor="end"></text></g></g>`;
   s += `<rect id="shit" x="0" y="0" width="640" height="${RULER_Y - 30}" fill="transparent" style="cursor:grab"/>`;
@@ -2349,6 +2372,13 @@ function placeSmithCursor() {
     lab.setAttribute('y', g.im > 0 ? 26 : -16);
   }
   // ray from the centre and the cursor's reading on the WTG ring (only once it has left the load)
+  const st0 = $('sstart');
+  if (st0) {
+    const on = !guide.on && $('dFrom').value === 'cur';
+    let gs = gammaAt(r.G, r.beta, moveBase * r.lam); if (yv) gs = scl(gs, -1);
+    const [sx, sy] = SP(gs);
+    st0.setAttribute('transform', `translate(${sx} ${sy})`); st0.setAttribute('visibility', on ? 'visible' : 'hidden');
+  }
   const show = r.Gm > 1e-9 && Math.abs(cursorDl) > 0.004;
   const [rx, ry] = PL(RCc, carg(g));
   $('scurRay').setAttribute('x2', show ? rx.toFixed(1) : SC); $('scurRay').setAttribute('y2', show ? ry.toFixed(1) : SC);
@@ -2362,6 +2392,9 @@ function placeSmithCursor() {
    keepBase: true when the cursor is set by the typed move or by a recompute; false when the user moves it
    another way (drag, slider, hover), which makes that point the new "current point".                     */
 let moveBase = 0, lastMove = null;
+/* a reading on the wavelength rings, written like the printed scale: 3 decimals, in [0, 0.5) */
+const RG = t => { let v = Math.round(modp(t, 0.5) * 1000) / 1000; if (v >= 0.5) v = 0; return v.toFixed(3) + '<i>λ</i>'; };
+const RGn = t => RG(t).replace('<i>λ</i>', '');
 function setCursor(dl, keepBase = false) {
   if (!model) return;
   const { r, D, inp } = model;
@@ -2379,9 +2412,9 @@ function setCursor(dl, keepBase = false) {
   if (r.Gm > 1e-9) {
     if (lastMove) {
       const t0 = modp(tL + lastMove.start, 0.5) % 0.5;
-      arith = `<br>WTG ring: ${fmt(t0, 3)} ${lastMove.sgn > 0 ? '+' : '−'} ${fmt(lastMove.dist, 4)} → ${L3(at)}` +
-        `<br>Toward-load ring reads ${L3(modp(0.5 - at, 0.5) % 0.5)}`;
-    } else arith = `<br>WTG ring: ${fmt(tL, 3)} ${cursorDl < 0 ? '−' : '+'} ${fmt(Math.abs(cursorDl), 4)} → ${L3(at)}`;
+      arith = `<br>WTG ring: ${RGn(t0)} ${lastMove.sgn > 0 ? '+' : '−'} ${fmt(lastMove.dist, 4)} → ${RG(at)}` +
+        `<br>Toward-load ring reads ${RG(0.5 - at)}`;
+    } else arith = `<br>WTG ring: ${RGn(tL)} ${cursorDl < 0 ? '−' : '+'} ${fmt(Math.abs(cursorDl), 4)} → ${RG(at)}`;
   }
   $('dcurOut').innerHTML = `${where}<br>` +
     `<span class="dsub">z = ${fc(z, 3)}${z ? `, Z = ${fc(scl(z, inp.Z0), 4)} Ω` : ''}${arith}</span>`;
@@ -2402,7 +2435,7 @@ function showMoveStart() {
   const tL = wtgReading(model.r.G), fromCur = $('dFrom').value === 'cur';
   const b = fromCur ? moveBase : 0;
   $('dStart').innerHTML = model.r.Gm > 1e-9
-    ? `Start: ${fromCur ? `the current point, ${b < 0 ? L3(-b) + ' beyond the load' : L3(b) + ' from the load'}` : 'the load'} (WTG ring ${L3(modp(tL + b, 0.5) % 0.5)})`
+    ? `Start: ${fromCur ? `the current point, ${b < 0 ? L3(-b) + ' beyond the load' : L3(b) + ' from the load'}` : 'the load'} (WTG ring ${RG(tL + b)})`
     : `Start: ${fromCur ? 'the current point' : 'the load'}`;
 }
 function applyMove() {
@@ -2845,6 +2878,8 @@ document.querySelectorAll('input[name=dDir]').forEach(el => el.addEventListener(
 function startHere() {
   moveBase = cursorDl; lastMove = null; $('dFrom').value = 'cur'; $('dIn').value = '0'; $('dErr').textContent = '';
   setCursor(cursorDl, true);
+  // show that it reacted: the start line and the reset distance flash
+  ['dStart', 'dIn'].forEach(id => { const e = $(id); e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash'); });
 }
 $('dFrom').addEventListener('change', () => { if ($('dFrom').value === 'cur') startHere(); else applyMove(); });
 $('dHere').addEventListener('click', startHere);
@@ -2854,7 +2889,7 @@ $('gStart').addEventListener('click', startGuide);
 $('gExit').addEventListener('click', exitGuide);
 $('gPrev').addEventListener('click', () => { guide.k--; renderSmith(); });
 $('gNext').addEventListener('click', () => { guide.k++; renderSmith(); });
-$('gProc').addEventListener('change', () => { if (guide.on) startGuide(); });
+$('gProc').addEventListener('change', () => { if (guide.on) startGuide(); else $('gBody').innerHTML = guideIntro(); });
 $('fr').addEventListener('input', () => { fr = Number($('fr').value) / 1000; if (model) renderSweep(); });
 document.querySelectorAll('[data-fr]').forEach(b => b.addEventListener('click', () => { fr = Number(b.dataset.fr); if (model) renderSweep(); }));
 $('sweep').addEventListener('pointerdown', e => { swDrag = true; $('sweep').setPointerCapture(e.pointerId); sweepPointer(e); });
